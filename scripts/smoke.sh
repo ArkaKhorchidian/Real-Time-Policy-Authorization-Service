@@ -37,7 +37,12 @@ ok()   { echo "  ok  $*"; }
 
 echo "smoke test: backend=$BACKEND"
 
-"$POLICYD" --workers 2 --backend "$BACKEND" --port "$PORT" --admin-port "$ADMIN_PORT" \
+# One worker on purpose: this is a functional test, and a single worker owns
+# its socket outright. On macOS (and BSD) SO_REUSEPORT does not load-balance, so
+# multiple workers share one socket and drop replies with EAGAIN under load on a
+# small runner — a platform artifact, not a server fault. One worker sidesteps it
+# and frees a core for the load generator to keep its schedule.
+"$POLICYD" --workers 1 --backend "$BACKEND" --port "$PORT" --admin-port "$ADMIN_PORT" \
            --http-port "$HTTP_PORT" --no-pin --no-watch --log-level info > "$LOG" 2>&1 &
 SERVER_PID=$!
 

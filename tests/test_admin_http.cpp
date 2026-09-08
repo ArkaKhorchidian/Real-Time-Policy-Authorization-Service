@@ -172,7 +172,8 @@ TEST(AdminHttp, ControlPlaneEndpoints) {
   CHECK_MSG(explain.find("\"rule_id\"") != std::string::npos, explain);
   CHECK_MSG(explain.find("\"verdict\"") != std::string::npos, explain);
   CHECK_EQ(status_of(http_request(port, "GET", "/explain")), 400);
-  CHECK_EQ(status_of(http_request(port, "GET", "/explain?imsi=" + first_imsi + "&dnn=nosuch")), 400);
+  CHECK_EQ(status_of(http_request(port, "GET", "/explain?imsi=" + first_imsi + "&dnn=nosuch")),
+           400);
 
   // /rules/reload — the file has not changed, so this is a clean no-op reload
   // that still advances the policy version.
@@ -187,7 +188,7 @@ TEST(AdminHttp, ControlPlaneEndpoints) {
 
 TEST(AdminHttp, ReloadOfABrokenFileKeepsTheLivePolicy) {
   // A bad edit must never take the policy offline.
-  const std::string rules_copy = "test_admin_rules.yaml";
+  const std::string rules_copy = "test_admin_rules." + std::to_string(::getpid()) + ".yaml";
   {
     std::FILE* in = std::fopen("config/rules.yaml", "rb");
     REQUIRE(in != nullptr);
@@ -211,7 +212,9 @@ TEST(AdminHttp, ReloadOfABrokenFileKeepsTheLivePolicy) {
   {
     std::FILE* f = std::fopen(rules_copy.c_str(), "a");
     REQUIRE(f != nullptr);
-    std::fputs("\n  - id: 999\n    priority: 1\n    when: {nosuch: true}\n    action: {verdict: ALLOW}\n", f);
+    std::fputs(
+        "\n  - id: 999\n    priority: 1\n    when: {nosuch: true}\n    action: {verdict: ALLOW}\n",
+        f);
     std::fclose(f);
   }
 
@@ -233,7 +236,7 @@ TEST(AdminHttp, ReloadThatRenamesAPlanIsRefused) {
   // Subscriber records hold plan ids. Renaming or reordering a plan changes
   // what those ids mean, so it needs a restart, not a hot swap — and silently
   // accepting it would move every affected subscriber onto a different tariff.
-  const std::string rules_copy = "test_admin_planshift.yaml";
+  const std::string rules_copy = "test_admin_planshift." + std::to_string(::getpid()) + ".yaml";
   {
     std::FILE* out = std::fopen(rules_copy.c_str(), "w");
     REQUIRE(out != nullptr);

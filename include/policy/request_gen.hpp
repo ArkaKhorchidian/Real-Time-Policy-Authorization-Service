@@ -15,6 +15,7 @@
 #include <random>
 #include <vector>
 
+#include "policy/portable_random.hpp"
 #include "policy/wire.hpp"
 
 namespace policy {
@@ -56,8 +57,9 @@ class RequestGenerator {
   // copied, so the generator is self-contained and safe to move between
   // threads (one generator per thread — it is not itself thread-safe).
   RequestGenerator(std::uint64_t seed, std::vector<std::uint64_t> imsis,
-                   std::vector<std::uint64_t> blocked_imeis, std::vector<std::uint32_t> visited_plmns,
-                   std::uint8_t dnn_count, RequestMix mix = {})
+                   std::vector<std::uint64_t> blocked_imeis,
+                   std::vector<std::uint32_t> visited_plmns, std::uint8_t dnn_count,
+                   RequestMix mix = {})
       : rng_(seed),
         imsis_(std::move(imsis)),
         blocked_imeis_(std::move(blocked_imeis)),
@@ -73,14 +75,11 @@ class RequestGenerator {
 
     // Identity.
     if (!imsis_.empty() && unit() >= mix_.unknown_imsi) {
-      std::uniform_int_distribution<std::size_t> pick(0, imsis_.size() - 1);
-      req.imsi = imsis_[pick(rng_)];
+      req.imsi = imsis_[portable_index(rng_, imsis_.size())];
     } else {
       // An IMSI in a range no roster covers. Deterministic, and guaranteed not
       // to collide with a provisioned one.
-      std::uniform_int_distribution<std::uint64_t> pick(999'000'000'000'000ull,
-                                                        999'999'999'999'999ull);
-      req.imsi = pick(rng_);
+      req.imsi = portable_uint(rng_, 999'000'000'000'000ull, 999'999'999'999'999ull);
     }
 
     // Device.
@@ -88,12 +87,9 @@ class RequestGenerator {
     if (imei_roll < mix_.imei_absent) {
       req.imei = 0;
     } else if (imei_roll < mix_.imei_absent + mix_.imei_blocked && !blocked_imeis_.empty()) {
-      std::uniform_int_distribution<std::size_t> pick(0, blocked_imeis_.size() - 1);
-      req.imei = blocked_imeis_[pick(rng_)];
+      req.imei = blocked_imeis_[portable_index(rng_, blocked_imeis_.size())];
     } else {
-      std::uniform_int_distribution<std::uint64_t> pick(350'000'000'000'000ull,
-                                                        359'999'999'999'999ull);
-      req.imei = pick(rng_);
+      req.imei = portable_uint(rng_, 350'000'000'000'000ull, 359'999'999'999'999ull);
     }
 
     // Access. LTE still carries the majority of attach signalling; NR is
@@ -106,23 +102,22 @@ class RequestGenerator {
     // DNN: internet dominates, ims is the second most common, the rest are
     // long-tail.
     const double dnn_roll = unit();
-    if (dnn_roll < 0.70) req.dnn_id = 0;
-    else if (dnn_roll < 0.88) req.dnn_id = static_cast<std::uint8_t>(1 % dnn_count_);
+    if (dnn_roll < 0.70)
+      req.dnn_id = 0;
+    else if (dnn_roll < 0.88)
+      req.dnn_id = static_cast<std::uint8_t>(1 % dnn_count_);
     else {
-      std::uniform_int_distribution<int> pick(0, dnn_count_ - 1);
-      req.dnn_id = static_cast<std::uint8_t>(pick(rng_));
+      req.dnn_id = static_cast<std::uint8_t>(portable_int(rng_, 0, dnn_count_ - 1));
     }
 
     // Location. plmn 0 means "use the subscriber's home network", which the
     // caller resolves; a roaming request picks a visited network.
     if (unit() < mix_.roaming && !visited_plmns_.empty()) {
-      std::uniform_int_distribution<std::size_t> pick(0, visited_plmns_.size() - 1);
-      req.plmn = visited_plmns_[pick(rng_)];
+      req.plmn = visited_plmns_[portable_index(rng_, visited_plmns_.size())];
     } else {
       req.plmn = 0;
     }
-    std::uniform_int_distribution<int> tac_pick(1, 65534);
-    req.tac = static_cast<std::uint16_t>(tac_pick(rng_));
+    req.tac = static_cast<std::uint16_t>(portable_int(rng_, 1, 65534));
 
     // Requested QoS: mostly the default bearer, sometimes a GBR class.
     const double qos_roll = unit();
@@ -133,11 +128,9 @@ class RequestGenerator {
     // Time of day. The off-peak window is over-represented relative to its
     // 4/24 share of the day so the bonus rule gets exercised.
     if (unit() < mix_.off_peak) {
-      std::uniform_int_distribution<int> pick(120, 359);  // 02:00-05:59
-      req.local_minute = static_cast<std::uint16_t>(pick(rng_));
+      req.local_minute = static_cast<std::uint16_t>(portable_int(rng_, 120, 359));  // 02:00-05:59
     } else {
-      std::uniform_int_distribution<int> pick(360, 1439 + 119);
-      req.local_minute = static_cast<std::uint16_t>(pick(rng_) % 1440);
+      req.local_minute = static_cast<std::uint16_t>(portable_int(rng_, 360, 1439 + 119) % 1440);
     }
 
     // Session flags.
@@ -148,18 +141,20 @@ class RequestGenerator {
       // Same skew as the roster: mostly well under, a tail at and over the line.
       const double u = unit();
       double gb;
-      if (u < 0.70) gb = unit() * 8.0;
-      else if (u < 0.92) gb = 8.0 + unit() * 10.0;
-      else gb = 18.0 + unit() * 20.0;
+      if (u < 0.70)
+        gb = unit() * 8.0;
+      else if (u < 0.92)
+        gb = 8.0 + unit() * 10.0;
+      else
+        gb = 18.0 + unit() * 20.0;
       req.bytes_used_period = static_cast<std::uint64_t>(gb * 1e9);
     }
   }
 
  private:
-  double unit() { return dist_(rng_); }
+  double unit() { return portable_unit(rng_); }
 
   std::mt19937_64 rng_;
-  std::uniform_real_distribution<double> dist_{0.0, 1.0};
   std::vector<std::uint64_t> imsis_;
   std::vector<std::uint64_t> blocked_imeis_;
   std::vector<std::uint32_t> visited_plmns_;

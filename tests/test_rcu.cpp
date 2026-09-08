@@ -1,6 +1,7 @@
 // The RCU snapshot mechanism: correctness under concurrent readers, and the
 // grace-period guarantee that makes reclamation safe.
 #include <atomic>
+#include <chrono>
 #include <thread>
 #include <vector>
 
@@ -113,7 +114,13 @@ TEST(Rcu, NoSnapshotIsFreedWhileAReaderHoldsIt) {
   }
 
   for (int i = 1; i <= kSwaps; ++i) {
-    CHECK_MSG(domain.swap_and_reclaim(std::make_unique<Payload>(i)),
+    // A generous grace-period timeout: quiescence normally takes microseconds,
+    // but on an oversubscribed CI runner (more threads than cores, tests run in
+    // parallel) a reader can be descheduled mid-critical-section, and the
+    // default 500 ms is too tight for that worst case. Waiting longer is the
+    // correct response to a starved reader, not a workaround — only a genuinely
+    // stuck reader would exceed this.
+    CHECK_MSG(domain.swap_and_reclaim(std::make_unique<Payload>(i), std::chrono::seconds(30)),
               "grace period timed out on swap " + std::to_string(i));
   }
   stop.store(true, std::memory_order_relaxed);

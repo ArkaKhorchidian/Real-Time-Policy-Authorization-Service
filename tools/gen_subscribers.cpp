@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "policy/imsi.hpp"
+#include "policy/portable_random.hpp"
 #include "policy/rules.hpp"
 
 namespace {
@@ -92,8 +93,7 @@ template <std::size_t N>
 std::size_t weighted_pick(const int (&weights)[N], std::mt19937_64& rng) {
   int total = 0;
   for (const int w : weights) total += w;
-  std::uniform_int_distribution<int> dist(0, total - 1);
-  int r = dist(rng);
+  int r = policy::portable_int(rng, 0, total - 1);
   for (std::size_t i = 0; i < N; ++i) {
     r -= weights[i];
     if (r < 0) return i;
@@ -108,12 +108,21 @@ int main(int argc, char** argv) {
   for (int i = 1; i < argc; ++i) {
     const std::string a = argv[i];
     auto next = [&]() -> const char* { return i + 1 < argc ? argv[++i] : nullptr; };
-    if (a == "-h" || a == "--help") { usage(argv[0]); return 0; }
-    else if (a == "--count") { if (const char* v = next()) opt.count = std::strtoull(v, nullptr, 10); }
-    else if (a == "--seed") { if (const char* v = next()) opt.seed = std::strtoull(v, nullptr, 10); }
-    else if (a == "--rules") { if (const char* v = next()) opt.rules_path = v; }
-    else if (a == "--out") { if (const char* v = next()) opt.out_path = v; }
-    else { std::fprintf(stderr, "unknown option '%s'\n", a.c_str()); return 2; }
+    if (a == "-h" || a == "--help") {
+      usage(argv[0]);
+      return 0;
+    } else if (a == "--count") {
+      if (const char* v = next()) opt.count = std::strtoull(v, nullptr, 10);
+    } else if (a == "--seed") {
+      if (const char* v = next()) opt.seed = std::strtoull(v, nullptr, 10);
+    } else if (a == "--rules") {
+      if (const char* v = next()) opt.rules_path = v;
+    } else if (a == "--out") {
+      if (const char* v = next()) opt.out_path = v;
+    } else {
+      std::fprintf(stderr, "unknown option '%s'\n", a.c_str());
+      return 2;
+    }
   }
 
   // Plan names come from the rules file rather than being hard-coded, so the
@@ -146,7 +155,7 @@ int main(int argc, char** argv) {
   }
 
   std::mt19937_64 rng(opt.seed);
-  std::uniform_real_distribution<double> unit(0.0, 1.0);
+  const auto unit = [&rng] { return policy::portable_unit(rng); };
 
   int plmn_total = 0;
   for (const auto& p : kHomeNetworks) plmn_total += p.weight;
@@ -164,12 +173,14 @@ int main(int argc, char** argv) {
   line.reserve(128);
 
   for (std::size_t i = 0; i < opt.count; ++i) {
-    std::uniform_int_distribution<int> plmn_dist(0, plmn_total - 1);
-    int r = plmn_dist(rng);
+    int r = policy::portable_int(rng, 0, plmn_total - 1);
     std::size_t net = 0;
     for (std::size_t k = 0; k < std::size(kHomeNetworks); ++k) {
       r -= kHomeNetworks[k].weight;
-      if (r < 0) { net = k; break; }
+      if (r < 0) {
+        net = k;
+        break;
+      }
     }
     const std::uint32_t plmn = kHomeNetworks[net].plmn;
 
@@ -191,7 +202,7 @@ int main(int argc, char** argv) {
     const std::string& plan = plans[std::min(plan_id, plans.size() - 1)];
 
     // Status: 97.7% active, 2% suspended, 0.3% barred.
-    const double su = unit(rng);
+    const double su = unit();
     const char* status = su < 0.977 ? "ACTIVE" : (su < 0.997 ? "SUSPENDED" : "BARRED");
 
     // Usage: 70% under half their quota, 20% between half and 80%, 7% between
@@ -199,40 +210,42 @@ int main(int argc, char** argv) {
     const std::uint64_t q = quota[std::min(plan_id, quota.size() - 1)];
     std::uint64_t used = 0;
     if (q > 0) {
-      const double u = unit(rng);
+      const double u = unit();
       double fraction;
-      if (u < 0.70) fraction = unit(rng) * 0.5;
-      else if (u < 0.90) fraction = 0.5 + unit(rng) * 0.3;
-      else if (u < 0.97) fraction = 0.8 + unit(rng) * 0.2;
-      else fraction = 1.0 + unit(rng) * 0.6;
+      if (u < 0.70)
+        fraction = unit() * 0.5;
+      else if (u < 0.90)
+        fraction = 0.5 + unit() * 0.3;
+      else if (u < 0.97)
+        fraction = 0.8 + unit() * 0.2;
+      else
+        fraction = 1.0 + unit() * 0.6;
       used = static_cast<std::uint64_t>(static_cast<double>(q) * fraction);
     } else {
-      used = static_cast<std::uint64_t>(unit(rng) * 5e11);  // unmetered, still counted
+      used = static_cast<std::uint64_t>(unit() * 5e11);  // unmetered, still counted
     }
 
     // IMEI: TAC block per network, then a serial, then the Luhn digit.
     const std::uint64_t tac = 35000000ull + net * 111111ull;
-    std::uniform_int_distribution<std::uint64_t> serial_dist(0, 999999);
-    const std::uint64_t body = tac * 1000000ull + serial_dist(rng);
+    const std::uint64_t body = tac * 1000000ull + policy::portable_uint(rng, 0, 999999);
     const std::uint64_t imei = make_luhn_imei(body);
 
     // Entitlements: 85% may roam, 40% have tethering, 1% are test SIMs.
     std::string flags;
-    if (unit(rng) < 0.85) flags += "roaming";
-    if (unit(rng) < 0.40) flags += flags.empty() ? "tethering" : "|tethering";
-    if (unit(rng) < 0.60) flags += flags.empty() ? "volte" : "|volte";
-    if (unit(rng) < 0.01) flags += flags.empty() ? "test" : "|test";
+    if (unit() < 0.85) flags += "roaming";
+    if (unit() < 0.40) flags += flags.empty() ? "tethering" : "|tethering";
+    if (unit() < 0.60) flags += flags.empty() ? "volte" : "|volte";
+    if (unit() < 0.01) flags += flags.empty() ? "test" : "|test";
 
     // Period reset dates spread over the month, as billing cycles are.
-    std::uniform_int_distribution<std::uint64_t> day_dist(0, 29);
-    const std::uint64_t reset = kPeriodEnd - day_dist(rng) * 86400ull;
+    const std::uint64_t reset = kPeriodEnd - policy::portable_uint(rng, 0, 29) * 86400ull;
 
     // The MNC is written with its real digit count: "262-01" and "262-1" are
     // the same packed value, but only the first is how an operator writes it.
-    std::fprintf(out, "%s,%015llu,%s,%s,%llu,%llu,%u-%0*u,%s\n",
-                 policy::format_imsi(imsi).c_str(), static_cast<unsigned long long>(imei),
-                 plan.c_str(), status, static_cast<unsigned long long>(used),
-                 static_cast<unsigned long long>(reset), mcc, mnc_digits, mnc, flags.c_str());
+    std::fprintf(out, "%s,%015llu,%s,%s,%llu,%llu,%u-%0*u,%s\n", policy::format_imsi(imsi).c_str(),
+                 static_cast<unsigned long long>(imei), plan.c_str(), status,
+                 static_cast<unsigned long long>(used), static_cast<unsigned long long>(reset), mcc,
+                 mnc_digits, mnc, flags.c_str());
   }
 
   if (out != stdout) std::fclose(out);

@@ -1,0 +1,17 @@
+# ThreadSanitizer suppressions for deliberately benign statistics races.
+#
+# The admin /stats and /metrics handlers read each worker's live counters and
+# merge its per-worker latency histogram while the workers keep updating them
+# (see MetricsRegistry::snapshot in src/metrics.cpp and the comment there). The
+# result is approximate by design — a percentile over millions of samples is not
+# moved by a handful of concurrently-written buckets — and the whole point of
+# the share-nothing worker design is that the hot path takes no locks. Making
+# every counter a locked atomic to satisfy the reader would tax the path this
+# project exists to keep fast.
+#
+# These entries suppress exactly that read/write pair (the admin-side snapshot
+# read and the worker-side histogram record) and nothing else, so a genuine
+# race anywhere else still fails the build.
+race:policy::MetricsRegistry::snapshot
+race:policy::HdrHistogram::record
+race:policy::HdrHistogram::record_n

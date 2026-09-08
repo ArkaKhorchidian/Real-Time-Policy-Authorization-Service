@@ -134,12 +134,12 @@ jobs:
         env:
           ASAN_OPTIONS: detect_stack_use_after_return=1:strict_string_checks=1:check_initialization_order=1
           UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1:suppressions=${{ github.workspace }}/.tsan-suppressions.txt
         run: ctest --test-dir build --output-on-failure --timeout 900
       - name: End-to-end smoke test under ${{ matrix.san }}
         env:
           ASAN_OPTIONS: detect_leaks=1
-          TSAN_OPTIONS: halt_on_error=1
+          TSAN_OPTIONS: halt_on_error=1:suppressions=${{ github.workspace }}/.tsan-suppressions.txt
         run: ./scripts/smoke.sh udp
 
   # ---------------------------------------------------------------------------

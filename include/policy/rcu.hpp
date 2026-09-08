@@ -37,11 +37,12 @@
 
 namespace policy {
 
-#if defined(__cpp_lib_hardware_interference_size) && !defined(__APPLE__)
-inline constexpr std::size_t kCacheLine = std::hardware_destructive_interference_size;
-#else
+// A fixed 64 rather than std::hardware_destructive_interference_size: GCC warns
+// (-Winterference-size, and -Werror promotes it) that the std value is unstable
+// across compiler versions and -mtune, and must not sit in a public ABI. 64 is
+// the destructive-interference size on x86-64 and AArch64 (the note GCC prints
+// on the CI runner confirms 64), and it is what this code already used on Apple.
 inline constexpr std::size_t kCacheLine = 64;
-#endif
 
 inline constexpr std::uint64_t kQuiescent = 0;
 
@@ -146,7 +147,8 @@ class RcuDomain {
   // Wait until every reader that was inside a critical section at publish time
   // has left it or re-entered at a newer epoch. Returns false on timeout, in
   // which case the caller must NOT free the retired pointer.
-  [[nodiscard]] bool synchronize(std::chrono::milliseconds timeout = std::chrono::milliseconds(500)) {
+  [[nodiscard]] bool synchronize(
+      std::chrono::milliseconds timeout = std::chrono::milliseconds(500)) {
     std::atomic_thread_fence(std::memory_order_seq_cst);
     const std::uint64_t target = global_epoch_.load(std::memory_order_acquire);
     const auto deadline = std::chrono::steady_clock::now() + timeout;

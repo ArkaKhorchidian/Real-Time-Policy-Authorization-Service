@@ -4,6 +4,7 @@
 #include <cctype>
 #include <fstream>
 #include <map>
+#include <numeric>
 #include <set>
 #include <sstream>
 
@@ -81,9 +82,9 @@ std::optional<std::uint8_t> parse_inherit(std::string_view s) {
 // than rejected by a serving node in production. Operator-specific 5QIs live in
 // 128..254 and are allowed without a warning.
 bool is_standardized_5qi(std::uint8_t q) {
-  static const std::set<std::uint8_t> kStd = {1,  2,  3,  4,  5,  6,  7,  8,  9,  65, 66, 67,
-                                              69, 70, 71, 72, 73, 74, 75, 76, 79, 80, 82, 83,
-                                              84, 85, 86};
+  static const std::set<std::uint8_t> kStd = {1,  2,  3,  4,  5,  6,  7,  8,  9,
+                                              65, 66, 67, 69, 70, 71, 72, 73, 74,
+                                              75, 76, 79, 80, 82, 83, 84, 85, 86};
   return kStd.count(q) > 0;
 }
 
@@ -152,12 +153,16 @@ class Compiler {
     for (const auto& [k, v] : n.fields()) {
       bool found = false;
       for (const char* kn : known) {
-        if (k == kn) { found = true; break; }
+        if (k == kn) {
+          found = true;
+          break;
+        }
       }
       // Unknown keys are warnings, not errors: an operator adding a comment
       // field or a future-version key should not take the policy offline. A
       // typo'd key still surfaces loudly in the reload log and on /rules.
-      if (!found) warn("unknown key '" + k + "' at line " + std::to_string(v.line()) + " (ignored)");
+      if (!found)
+        warn("unknown key '" + k + "' at line " + std::to_string(v.line()) + " (ignored)");
     }
   }
 
@@ -168,7 +173,10 @@ class Compiler {
       return;
     }
     for (const Node& item : n->items()) {
-      if (!item.is_scalar()) { err("DNN entries must be names", item.line()); continue; }
+      if (!item.is_scalar()) {
+        err("DNN entries must be names", item.line());
+        continue;
+      }
       if (rs_->dnn_names.size() >= kMaxDnns) {
         err("more than " + std::to_string(kMaxDnns) + " DNNs; the feature word has " +
                 std::to_string(kMaxDnns) + " DNN bits",
@@ -186,7 +194,10 @@ class Compiler {
 
   void load_redirects(const Node* n) {
     if (n == nullptr) return;
-    if (!n->is_map()) { err("'redirects' must be a mapping of name to target", n->line()); return; }
+    if (!n->is_map()) {
+      err("'redirects' must be a mapping of name to target", n->line());
+      return;
+    }
     // Index 0 is reserved for "no redirect".
     rs_->redirect_targets.emplace_back("");
     for (const auto& [name, target] : n->fields()) {
@@ -194,7 +205,10 @@ class Compiler {
         err("more than " + std::to_string(kMaxRedirects) + " redirect targets", target.line());
         return;
       }
-      if (!target.is_scalar()) { err("redirect target must be a string", target.line()); continue; }
+      if (!target.is_scalar()) {
+        err("redirect target must be a string", target.line());
+        continue;
+      }
       redirect_ids_[name] = static_cast<std::uint8_t>(rs_->redirect_targets.size());
       rs_->redirect_targets.push_back(target.scalar());
     }
@@ -206,7 +220,10 @@ class Compiler {
       return;
     }
     for (const Node& item : n->items()) {
-      if (!item.is_map()) { err("each plan must be a mapping", item.line()); continue; }
+      if (!item.is_map()) {
+        err("each plan must be a mapping", item.line());
+        continue;
+      }
       check_unknown_keys(item, {"name", "qos_5qi", "arp", "ambr_ul", "ambr_dl", "quota",
                                 "quota_validity", "rating_group", "tethering", "roaming"});
 
@@ -250,12 +267,21 @@ class Compiler {
 
   void load_roaming_partners(const Node* n) {
     if (n == nullptr) return;
-    if (!n->is_seq()) { err("'roaming_partners' must be a sequence of PLMNs", n->line()); return; }
+    if (!n->is_seq()) {
+      err("'roaming_partners' must be a sequence of PLMNs", n->line());
+      return;
+    }
     std::vector<std::uint64_t> keys;
     for (const Node& item : n->items()) {
-      if (!item.is_scalar()) { err("PLMN must be a scalar like 310-260", item.line()); continue; }
+      if (!item.is_scalar()) {
+        err("PLMN must be a scalar like 310-260", item.line());
+        continue;
+      }
       const auto plmn = parse_plmn(item.scalar());
-      if (!plmn) { err("invalid PLMN '" + item.scalar() + "'", item.line()); continue; }
+      if (!plmn) {
+        err("invalid PLMN '" + item.scalar() + "'", item.line());
+        continue;
+      }
       keys.push_back(*plmn);
     }
     rs_->roaming_partners.rebuild(keys);
@@ -270,9 +296,15 @@ class Compiler {
       load_imei_file(n->scalar(), n->line(), keys);
     } else if (n->is_seq()) {
       for (const Node& item : n->items()) {
-        if (!item.is_scalar()) { err("IMEI must be a scalar", item.line()); continue; }
+        if (!item.is_scalar()) {
+          err("IMEI must be a scalar", item.line());
+          continue;
+        }
         const auto imei = parse_imei(item.scalar());
-        if (!imei || *imei == 0) { err("invalid IMEI '" + item.scalar() + "'", item.line()); continue; }
+        if (!imei || *imei == 0) {
+          err("invalid IMEI '" + item.scalar() + "'", item.line());
+          continue;
+        }
         keys.push_back(*imei);
       }
     } else {
@@ -284,14 +316,20 @@ class Compiler {
 
   void load_imei_file(const std::string& path, int line, std::vector<std::uint64_t>& keys) {
     std::ifstream in(path);
-    if (!in) { err("cannot open IMEI blocklist file '" + path + "'", line); return; }
+    if (!in) {
+      err("cannot open IMEI blocklist file '" + path + "'", line);
+      return;
+    }
     std::string l;
     std::size_t bad = 0;
     while (std::getline(in, l)) {
       while (!l.empty() && (l.back() == '\r' || l.back() == ' ')) l.pop_back();
       if (l.empty() || l[0] == '#') continue;
       const auto imei = parse_imei(l);
-      if (!imei || *imei == 0) { ++bad; continue; }
+      if (!imei || *imei == 0) {
+        ++bad;
+        continue;
+      }
       keys.push_back(*imei);
     }
     if (bad != 0) warn(std::to_string(bad) + " malformed line(s) in IMEI blocklist '" + path + "'");
@@ -299,10 +337,16 @@ class Compiler {
 
   // ------------------------------------------------------------------ rules
   void load_rules(const Node* n) {
-    if (n == nullptr || !n->is_seq()) { err("'rules' must be a sequence", n ? n->line() : 0); return; }
+    if (n == nullptr || !n->is_seq()) {
+      err("'rules' must be a sequence", n ? n->line() : 0);
+      return;
+    }
 
     for (const Node& item : n->items()) {
-      if (!item.is_map()) { err("each rule must be a mapping", item.line()); continue; }
+      if (!item.is_map()) {
+        err("each rule must be a mapping", item.line());
+        continue;
+      }
       check_unknown_keys(item, {"id", "name", "priority", "plans", "when", "action"});
 
       const auto id = item.find("id") ? item.find("id")->as_uint() : std::nullopt;
@@ -363,7 +407,10 @@ class Compiler {
 
   bool resolve_plan_mask(const Node& n, std::uint32_t& out) {
     auto add = [&](const Node& item) {
-      if (!item.is_scalar()) { err("plan reference must be a name", item.line()); return false; }
+      if (!item.is_scalar()) {
+        err("plan reference must be a name", item.line());
+        return false;
+      }
       const auto it = plan_ids_.find(item.scalar());
       if (it == plan_ids_.end()) {
         err("rule references unknown plan '" + item.scalar() + "'", item.line());
@@ -373,14 +420,18 @@ class Compiler {
       return true;
     };
     if (n.is_scalar()) return add(n);
-    if (!n.is_seq()) { err("'plans' must be a name or a list of names", n.line()); return false; }
+    if (!n.is_seq()) {
+      err("'plans' must be a name or a list of names", n.line());
+      return false;
+    }
     bool ok = true;
     for (const Node& item : n.items()) ok = add(item) && ok;
     return ok;
   }
 
   // Add a plain boolean condition: bit must be set (or clear).
-  static void add_bit(std::vector<std::pair<std::uint64_t, std::uint64_t>>& ms, int bit, bool want) {
+  static void add_bit(std::vector<std::pair<std::uint64_t, std::uint64_t>>& ms, int bit,
+                      bool want) {
     for (auto& [mask, value] : ms) {
       mask |= feat::bit(bit);
       if (want) value |= feat::bit(bit);
@@ -432,9 +483,15 @@ class Compiler {
 
   bool compile_when(const Node& when, std::uint32_t rid,
                     std::vector<std::pair<std::uint64_t, std::uint64_t>>& ms) {
-    if (!when.is_map()) { err("'when' must be a mapping", when.line()); return false; }
+    if (!when.is_map()) {
+      err("'when' must be a mapping", when.line());
+      return false;
+    }
 
-    static constexpr struct { const char* key; int bit; } kBoolConds[] = {
+    static constexpr struct {
+      const char* key;
+      int bit;
+    } kBoolConds[] = {
         {"roaming", feat::kRoaming},
         {"home_plmn", feat::kHomePlmn},
         {"roaming_partner", feat::kRoamingPartner},
@@ -454,7 +511,10 @@ class Compiler {
       for (const auto& bc : kBoolConds) {
         if (key != bc.key) continue;
         const auto b = node.as_bool();
-        if (!b) { err("condition '" + key + "' must be true or false", node.line()); return false; }
+        if (!b) {
+          err("condition '" + key + "' must be true or false", node.line());
+          return false;
+        }
         add_bit(ms, bc.bit, *b);
         handled = true;
         break;
@@ -464,13 +524,23 @@ class Compiler {
       if (key == "status") {
         std::vector<int> bits;
         for (const Node* v : as_list(node)) {
-          if (!v->is_scalar()) { err("'status' must be a name", v->line()); return false; }
+          if (!v->is_scalar()) {
+            err("'status' must be a name", v->line());
+            return false;
+          }
           const std::string u = to_upper(v->scalar());
-          if (u == "ACTIVE") bits.push_back(feat::kStatusActive);
-          else if (u == "SUSPENDED") bits.push_back(feat::kStatusSuspended);
-          else if (u == "BARRED") bits.push_back(feat::kStatusBarred);
-          else if (u == "UNKNOWN") bits.push_back(feat::kStatusUnknown);
-          else { err("unknown status '" + v->scalar() + "'", v->line()); return false; }
+          if (u == "ACTIVE")
+            bits.push_back(feat::kStatusActive);
+          else if (u == "SUSPENDED")
+            bits.push_back(feat::kStatusSuspended);
+          else if (u == "BARRED")
+            bits.push_back(feat::kStatusBarred);
+          else if (u == "UNKNOWN")
+            bits.push_back(feat::kStatusUnknown);
+          else {
+            err("unknown status '" + v->scalar() + "'", v->line());
+            return false;
+          }
         }
         if (!add_one_of(ms, bits, rid, node.line())) return false;
 
@@ -478,7 +548,10 @@ class Compiler {
         std::vector<int> bits;
         for (const Node* v : as_list(node)) {
           const auto rat = v->is_scalar() ? parse_rat(v->scalar()) : std::nullopt;
-          if (!rat) { err("unknown access type '" + v->scalar() + "'", v->line()); return false; }
+          if (!rat) {
+            err("unknown access type '" + v->scalar() + "'", v->line());
+            return false;
+          }
           bits.push_back(feat::kRatBase + static_cast<int>(*rat));
         }
         if (key == "rat") {
@@ -490,7 +563,10 @@ class Compiler {
       } else if (key == "dnn" || key == "not_dnn") {
         std::vector<int> bits;
         for (const Node* v : as_list(node)) {
-          if (!v->is_scalar()) { err("'dnn' must be a name", v->line()); return false; }
+          if (!v->is_scalar()) {
+            err("'dnn' must be a name", v->line());
+            return false;
+          }
           const auto it = std::find(rs_->dnn_names.begin(), rs_->dnn_names.end(), v->scalar());
           if (it == rs_->dnn_names.end()) {
             err("unknown DNN '" + v->scalar() + "' (add it to the 'dnns' list)", v->line());
@@ -507,7 +583,10 @@ class Compiler {
 
       } else if (key == "usage_above" || key == "usage_below") {
         const auto pm = node.as_permille();
-        if (!pm) { err("'" + key + "' must be a percentage like 80%", node.line()); return false; }
+        if (!pm) {
+          err("'" + key + "' must be a percentage like 80%", node.line());
+          return false;
+        }
         const auto bit = intern_usage_threshold(*pm, node.line());
         if (bit < 0) return false;
         add_bit(ms, bit, key == "usage_above");
@@ -521,7 +600,10 @@ class Compiler {
         }
         const auto s = start->as_time_of_day();
         const auto e = end->as_time_of_day();
-        if (!s || !e) { err("times must be HH:MM in 24-hour form", node.line()); return false; }
+        if (!s || !e) {
+          err("times must be HH:MM in 24-hour form", node.line());
+          return false;
+        }
         const auto bit = intern_time_window(*s, *e, node.line());
         if (bit < 0) return false;
         add_bit(ms, bit, key == "time_between");
@@ -570,19 +652,28 @@ class Compiler {
 
   // ----------------------------------------------------------------- action
   bool parse_action(const Node& n, Action& a) {
-    if (!n.is_map()) { err("'action' must be a mapping", n.line()); return false; }
-    check_unknown_keys(n, {"verdict", "reason", "qos_5qi", "arp", "ambr_ul", "ambr_dl",
-                           "rating_group", "quota", "quota_validity", "redirect", "flags",
-                           "inherit"});
+    if (!n.is_map()) {
+      err("'action' must be a mapping", n.line());
+      return false;
+    }
+    check_unknown_keys(
+        n, {"verdict", "reason", "qos_5qi", "arp", "ambr_ul", "ambr_dl", "rating_group", "quota",
+            "quota_validity", "redirect", "flags", "inherit"});
 
     if (const Node* v = n.find("verdict")) {
       const auto verdict = v->is_scalar() ? parse_verdict(v->scalar()) : std::nullopt;
-      if (!verdict) { err("unknown verdict '" + v->scalar() + "'", v->line()); return false; }
+      if (!verdict) {
+        err("unknown verdict '" + v->scalar() + "'", v->line());
+        return false;
+      }
       a.verdict = static_cast<std::uint8_t>(*verdict);
     }
     if (const Node* r = n.find("reason")) {
       const auto reason = r->is_scalar() ? parse_reason(r->scalar()) : std::nullopt;
-      if (!reason) { err("unknown reason code '" + r->scalar() + "'", r->line()); return false; }
+      if (!reason) {
+        err("unknown reason code '" + r->scalar() + "'", r->line());
+        return false;
+      }
       a.reason = static_cast<std::uint8_t>(*reason);
     }
 
@@ -593,7 +684,10 @@ class Compiler {
       std::uint8_t mask = 0;
       for (const Node* v : as_list(*inh)) {
         const auto bit = v->is_scalar() ? parse_inherit(v->scalar()) : std::nullopt;
-        if (!bit) { err("unknown inherit field '" + v->scalar() + "'", v->line()); return false; }
+        if (!bit) {
+          err("unknown inherit field '" + v->scalar() + "'", v->line());
+          return false;
+        }
         mask |= *bit;
       }
       a.inherit_mask = mask;
@@ -601,7 +695,10 @@ class Compiler {
 
     if (const Node* q = n.find("qos_5qi")) {
       const auto v = q->as_uint();
-      if (!v || *v == 0 || *v > 255) { err("qos_5qi must be 1..255", q->line()); return false; }
+      if (!v || *v == 0 || *v > 255) {
+        err("qos_5qi must be 1..255", q->line());
+        return false;
+      }
       a.qos_5qi = static_cast<std::uint8_t>(*v);
       if (!is_standardized_5qi(a.qos_5qi) && a.qos_5qi < 128) {
         warn("5QI " + std::to_string(a.qos_5qi) +
@@ -611,7 +708,10 @@ class Compiler {
     }
     if (const Node* q = n.find("arp")) {
       const auto v = q->as_uint();
-      if (!v || *v < 1 || *v > 15) { err("arp must be 1..15", q->line()); return false; }
+      if (!v || *v < 1 || *v > 15) {
+        err("arp must be 1..15", q->line());
+        return false;
+      }
       a.arp = static_cast<std::uint8_t>(*v);
       a.inherit_mask = static_cast<std::uint8_t>(a.inherit_mask & ~kInheritQos);
     }
@@ -627,13 +727,19 @@ class Compiler {
     bool set_ul = false, set_dl = false;
     if (const Node* q = n.find("ambr_ul")) {
       const auto v = q->as_kbps();
-      if (!v) { err("ambr_ul must be a bit rate like 10Mbps", q->line()); return false; }
+      if (!v) {
+        err("ambr_ul must be a bit rate like 10Mbps", q->line());
+        return false;
+      }
       a.ambr_ul_kbps = *v;
       set_ul = true;
     }
     if (const Node* q = n.find("ambr_dl")) {
       const auto v = q->as_kbps();
-      if (!v) { err("ambr_dl must be a bit rate like 50Mbps", q->line()); return false; }
+      if (!v) {
+        err("ambr_dl must be a bit rate like 50Mbps", q->line());
+        return false;
+      }
       a.ambr_dl_kbps = *v;
       set_dl = true;
     }
@@ -647,25 +753,37 @@ class Compiler {
 
     if (const Node* q = n.find("quota")) {
       const auto v = q->as_bytes();
-      if (!v) { err("quota must be a byte size like 20GB", q->line()); return false; }
+      if (!v) {
+        err("quota must be a byte size like 20GB", q->line());
+        return false;
+      }
       a.quota_bytes = *v;
       a.inherit_mask = static_cast<std::uint8_t>(a.inherit_mask & ~kInheritQuota);
     }
     if (const Node* q = n.find("quota_validity")) {
       const auto v = q->as_seconds();
-      if (!v) { err("quota_validity must be a duration like 30d", q->line()); return false; }
+      if (!v) {
+        err("quota_validity must be a duration like 30d", q->line());
+        return false;
+      }
       a.quota_validity_s = *v;
       a.inherit_mask = static_cast<std::uint8_t>(a.inherit_mask & ~kInheritQuota);
     }
     if (const Node* q = n.find("rating_group")) {
       const auto v = q->as_uint();
-      if (!v || *v > 0xFFFFFFFFull) { err("rating_group must be an integer", q->line()); return false; }
+      if (!v || *v > 0xFFFFFFFFull) {
+        err("rating_group must be an integer", q->line());
+        return false;
+      }
       a.rating_group = static_cast<std::uint32_t>(*v);
       a.inherit_mask = static_cast<std::uint8_t>(a.inherit_mask & ~kInheritRatingGroup);
     }
 
     if (const Node* q = n.find("redirect")) {
-      if (!q->is_scalar()) { err("redirect must name a target from 'redirects'", q->line()); return false; }
+      if (!q->is_scalar()) {
+        err("redirect must name a target from 'redirects'", q->line());
+        return false;
+      }
       const auto it = redirect_ids_.find(q->scalar());
       if (it == redirect_ids_.end()) {
         err("unknown redirect target '" + q->scalar() + "'", q->line());
@@ -681,7 +799,10 @@ class Compiler {
     if (const Node* q = n.find("flags")) {
       for (const Node* v : as_list(*q)) {
         const auto f = v->is_scalar() ? parse_decision_flag(v->scalar()) : std::nullopt;
-        if (!f) { err("unknown decision flag '" + v->scalar() + "'", v->line()); return false; }
+        if (!f) {
+          err("unknown decision flag '" + v->scalar() + "'", v->line());
+          return false;
+        }
         a.set_flags = static_cast<std::uint8_t>(a.set_flags | *f);
       }
     }
@@ -693,7 +814,10 @@ class Compiler {
     const Node* v = n.find(key);
     if (v == nullptr) return dflt;
     const auto u = v->as_uint();
-    if (!u || *u == 0 || *u > 255) { err(std::string(key) + " must be 1..255", v->line()); return dflt; }
+    if (!u || *u == 0 || *u > 255) {
+      err(std::string(key) + " must be 1..255", v->line());
+      return dflt;
+    }
     const auto q = static_cast<std::uint8_t>(*u);
     if (!is_standardized_5qi(q) && q < 128) {
       warn("5QI " + std::to_string(q) + " is not a standardized value");
@@ -705,7 +829,10 @@ class Compiler {
     const Node* v = n.find(key);
     if (v == nullptr) return dflt;
     const auto u = v->as_uint();
-    if (!u || *u < 1 || *u > 15) { err(std::string(key) + " must be 1..15", v->line()); return dflt; }
+    if (!u || *u < 1 || *u > 15) {
+      err(std::string(key) + " must be 1..15", v->line());
+      return dflt;
+    }
     return static_cast<std::uint8_t>(*u);
   }
 
@@ -713,7 +840,10 @@ class Compiler {
     const Node* v = n.find(key);
     if (v == nullptr) return dflt;
     const auto u = v->as_kbps();
-    if (!u) { err(std::string(key) + " must be a bit rate like 50Mbps", v->line()); return dflt; }
+    if (!u) {
+      err(std::string(key) + " must be a bit rate like 50Mbps", v->line());
+      return dflt;
+    }
     return *u;
   }
 
@@ -721,7 +851,10 @@ class Compiler {
     const Node* v = n.find(key);
     if (v == nullptr) return dflt;
     const auto u = v->as_bytes();
-    if (!u) { err(std::string(key) + " must be a byte size like 20GB", v->line()); return dflt; }
+    if (!u) {
+      err(std::string(key) + " must be a byte size like 20GB", v->line());
+      return dflt;
+    }
     return *u;
   }
 
@@ -729,7 +862,10 @@ class Compiler {
     const Node* v = n.find(key);
     if (v == nullptr) return dflt;
     const auto u = v->as_seconds();
-    if (!u) { err(std::string(key) + " must be a duration like 30d", v->line()); return dflt; }
+    if (!u) {
+      err(std::string(key) + " must be a duration like 30d", v->line());
+      return dflt;
+    }
     return *u;
   }
 
@@ -737,7 +873,10 @@ class Compiler {
     const Node* v = n.find(key);
     if (v == nullptr) return dflt;
     const auto u = v->as_uint();
-    if (!u) { err(std::string(key) + " must be a non-negative integer", v->line()); return dflt; }
+    if (!u) {
+      err(std::string(key) + " must be a non-negative integer", v->line());
+      return dflt;
+    }
     return *u;
   }
 
@@ -745,7 +884,10 @@ class Compiler {
     const Node* v = n.find(key);
     if (v == nullptr) return dflt;
     const auto u = v->as_bool();
-    if (!u) { err(std::string(key) + " must be true or false", v->line()); return dflt; }
+    if (!u) {
+      err(std::string(key) + " must be true or false", v->line());
+      return dflt;
+    }
     return *u;
   }
 
@@ -753,10 +895,26 @@ class Compiler {
   void sort_and_check() {
     // Stable sort on priority so rules of equal priority keep file order — an
     // operator reading the file top to bottom sees the evaluation order.
-    std::stable_sort(rs_->rules.begin(), rs_->rules.end(),
-                     [](const CompiledRule& a, const CompiledRule& b) {
-                       return a.priority < b.priority;
-                     });
+    //
+    // Sort an index permutation rather than the CompiledRule vector directly:
+    // libstdc++'s std::stable_sort allocates its temporary merge buffer with
+    // plain operator new, which is only 16-byte aligned, so copying an
+    // alignas(64) CompiledRule through it is a misaligned store that UBSan's
+    // -fsanitize=alignment flags (and libc++ happens not to). Sorting uint32
+    // indices avoids the over-aligned temporary entirely; the explicit index
+    // tiebreaker makes the ordinary in-place sort stable.
+    std::vector<std::uint32_t> order(rs_->rules.size());
+    std::iota(order.begin(), order.end(), 0u);
+    std::sort(order.begin(), order.end(), [this](std::uint32_t a, std::uint32_t b) {
+      if (rs_->rules[a].priority != rs_->rules[b].priority) {
+        return rs_->rules[a].priority < rs_->rules[b].priority;
+      }
+      return a < b;  // equal priority keeps file order
+    });
+    std::vector<CompiledRule> sorted;
+    sorted.reserve(rs_->rules.size());
+    for (std::uint32_t i : order) sorted.push_back(rs_->rules[i]);
+    rs_->rules = std::move(sorted);
 
     // Shadow detection: rule B can never fire if some earlier rule A tests a
     // subset of B's bits with the same values and covers B's plans. This is the
@@ -776,7 +934,8 @@ class Compiler {
       }
     }
 
-    if (rs_->rules.empty()) warn("rule set contains no rules; every request takes the default action");
+    if (rs_->rules.empty())
+      warn("rule set contains no rules; every request takes the default action");
   }
 
   std::string_view text_;

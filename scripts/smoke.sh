@@ -51,12 +51,13 @@ ok "server is healthy"
 # --- traffic ---------------------------------------------------------------
 # Deliberately a modest rate. This test is about "does the whole thing work",
 # not about how fast it is, and a shared CI runner cannot answer the second
-# question anyway. A rate high enough to make CI flaky would only teach people
-# to ignore the job.
-"$LOADGEN" --server "127.0.0.1:$PORT" --qps 10000 --duration 3 --warmup 1 \
+# question anyway. 4k QPS is low enough that even a 3-core macOS runner keeps
+# its own send schedule; a rate high enough to make CI flaky would only teach
+# people to ignore the job.
+"$LOADGEN" --server "127.0.0.1:$PORT" --qps 4000 --duration 3 --warmup 1 \
            --threads 1 --no-pin --timeout-ms 500 > /tmp/smoke-loadgen.txt 2>&1 \
   || fail "load generator reported a degraded run: $(tail -5 /tmp/smoke-loadgen.txt)"
-ok "10k QPS for 3 s with no loss"
+ok "4k QPS for 3 s with no loss"
 
 STATS="$(curl -sf "http://127.0.0.1:$ADMIN_PORT/stats")"
 python3 - "$STATS" <<'PY' || exit 1
@@ -69,8 +70,8 @@ def check(cond, msg):
         sys.exit(1)
     print(f"  ok  {msg}")
 
-check(d["requests"] > 25000, f"server handled {d['requests']} requests")
-check(d["replies_sent"] > 25000, f"server sent {d['replies_sent']} replies")
+check(d["requests"] > 8000, f"server handled {d['requests']} requests")
+check(d["replies_sent"] > 8000, f"server sent {d['replies_sent']} replies")
 
 # A real send error is always a bug. Transient back-pressure is not: on a
 # platform without SO_REUSEPORT load balancing, workers share one socket and it
@@ -124,13 +125,13 @@ curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:$HTTP_PORT/v1/decide" 2
 ok "HTTP front rejects a malformed request with 400"
 
 "$LOADGEN" --server "127.0.0.1:$HTTP_PORT" --protocol http --connections 16 \
-           --qps 5000 --duration 3 --warmup 1 --threads 1 --no-pin --timeout-ms 500 \
+           --qps 4000 --duration 3 --warmup 1 --threads 1 --no-pin --timeout-ms 500 \
            > /tmp/smoke-http.txt 2>&1 \
   || fail "the HTTP front lost requests under load: $(tail -5 /tmp/smoke-http.txt)"
-ok "5k QPS over HTTP for 3 s with no loss"
+ok "4k QPS over HTTP for 3 s with no loss"
 
 # --- hot reload while traffic is flowing -----------------------------------
-"$LOADGEN" --server "127.0.0.1:$PORT" --qps 10000 --duration 4 --warmup 0 \
+"$LOADGEN" --server "127.0.0.1:$PORT" --qps 4000 --duration 4 --warmup 0 \
            --threads 1 --no-pin --timeout-ms 500 > /tmp/smoke-reload.txt 2>&1 &
 LOADGEN_PID=$!
 sleep 0.5

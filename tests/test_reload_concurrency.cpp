@@ -72,12 +72,12 @@ TEST(ReloadConcurrency, ThousandSwapsUnderContinuousLoad) {
   std::vector<std::uint64_t> imsis;
   for (int i = 0; i < 2000; ++i) {
     SubscriberRecord r{};
-    r.imsi = 310260100000000ull + static_cast<std::uint64_t>(i);
-    r.imei = 350000000000000ull + static_cast<std::uint64_t>(i);
+    r.imsi = static_cast<std::uint64_t>(310260100000000ull) + static_cast<std::uint64_t>(i);
+    r.imei = static_cast<std::uint64_t>(350000000000000ull) + static_cast<std::uint64_t>(i);
     r.plan_id = 0;
     r.status = static_cast<std::uint32_t>(i % 50 == 0 ? SubscriberStatus::kSuspended
                                                       : SubscriberStatus::kActive);
-    r.bytes_used_period = rng() % 30'000'000'000ull;
+    r.bytes_used_period = rng() % static_cast<std::uint64_t>(30'000'000'000ull);
     r.period_reset_ts = kGoldenClockUnixS + 86400;
     r.home_plmn = 310260;
     r.flags = kSubRoamingAllowed;

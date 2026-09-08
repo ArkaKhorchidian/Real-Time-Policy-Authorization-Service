@@ -14,7 +14,7 @@ namespace {
 SubscriberRecord make_record(std::uint64_t imsi, std::uint32_t plan = 0) {
   SubscriberRecord r{};
   r.imsi = imsi;
-  r.imei = 350000000000000ull + imsi % 1000000;
+  r.imei = static_cast<std::uint64_t>(350000000000000ull) + imsi % 1000000;
   r.plan_id = plan;
   r.status = static_cast<std::uint32_t>(SubscriberStatus::kActive);
   r.home_plmn = 310260;
@@ -30,13 +30,14 @@ TEST(Store, RecordIsOneCacheLine) {
 
 TEST(Store, InsertAndFind) {
   SubscriberStore store(1024);
-  for (std::uint64_t i = 1; i <= 500; ++i) store.upsert(make_record(310260000000000ull + i));
+  for (std::uint64_t i = 1; i <= 500; ++i)
+    store.upsert(make_record(static_cast<std::uint64_t>(310260000000000ull) + i));
 
   CHECK_EQ(store.size(), std::size_t{500});
   for (std::uint64_t i = 1; i <= 500; ++i) {
-    const auto* r = store.find(310260000000000ull + i);
+    const auto* r = store.find(static_cast<std::uint64_t>(310260000000000ull) + i);
     REQUIRE(r != nullptr);
-    CHECK_EQ(r->imsi, 310260000000000ull + i);
+    CHECK_EQ(r->imsi, static_cast<std::uint64_t>(310260000000000ull) + i);
   }
   CHECK(store.find(310260000000501ull) == nullptr);
   // IMSI 0 is the empty-slot sentinel and must never be findable.
@@ -59,7 +60,8 @@ TEST(Store, GrowsAndKeepsEverything) {
   std::set<std::uint64_t> expected;
   std::mt19937_64 rng(999);
   for (int i = 0; i < 5000; ++i) {
-    const std::uint64_t imsi = 100000000000000ull + rng() % 899999999999999ull;
+    const std::uint64_t imsi = static_cast<std::uint64_t>(100000000000000ull) +
+                               rng() % static_cast<std::uint64_t>(899999999999999ull);
     store.upsert(make_record(imsi));
     expected.insert(imsi);
   }
@@ -74,7 +76,8 @@ TEST(Store, LoadFactorStaysAtOrBelowHalf) {
   // 0.5, linear probing averages ~1.5 probes; at 0.9 it is ~5.5.
   for (const std::size_t n : {100u, 1000u, 10000u, 50000u}) {
     SubscriberStore store(16, 0.5);
-    for (std::size_t i = 1; i <= n; ++i) store.upsert(make_record(310260000000000ull + i));
+    for (std::size_t i = 1; i <= n; ++i)
+      store.upsert(make_record(static_cast<std::uint64_t>(310260000000000ull) + i));
     const auto st = store.stats();
     CHECK_MSG(st.load_factor <= 0.5,
               "load factor " + std::to_string(st.load_factor) + " at n=" + std::to_string(n));
@@ -87,7 +90,8 @@ TEST(Store, SequentialImsisDoNotClusterCatastrophically) {
   // finalizer is what prevents it, and this is the test that would catch its
   // removal.
   SubscriberStore store(200000);
-  for (std::uint64_t i = 0; i < 100000; ++i) store.upsert(make_record(310260100000000ull + i));
+  for (std::uint64_t i = 0; i < 100000; ++i)
+    store.upsert(make_record(static_cast<std::uint64_t>(310260100000000ull) + i));
 
   const auto st = store.stats();
   CHECK_LT(st.mean_probe_length, 2.0);
@@ -135,11 +139,11 @@ TEST(Store, MemoryMathMatchesTheDocumentedSizing) {
 TEST(Store, LoadFactorCeilingIsHonoured) {
   for (const double ceiling : {0.25, 0.5, 0.6, 0.8}) {
     SubscriberStore store(16, ceiling);
-    for (std::size_t i = 1; i <= 20000; ++i) store.upsert(make_record(310260000000000ull + i));
+    for (std::size_t i = 1; i <= 20000; ++i)
+      store.upsert(make_record(static_cast<std::uint64_t>(310260000000000ull) + i));
     const auto st = store.stats();
-    CHECK_MSG(st.load_factor <= ceiling + 1e-9,
-              "load factor " + std::to_string(st.load_factor) + " exceeded ceiling " +
-                  std::to_string(ceiling));
+    CHECK_MSG(st.load_factor <= ceiling + 1e-9, "load factor " + std::to_string(st.load_factor) +
+                                                    " exceeded ceiling " + std::to_string(ceiling));
     // A higher ceiling really does mean longer probe chains — this is the
     // trade the default is making.
     CHECK_GT(st.mean_probe_length, 0.99);
@@ -154,7 +158,8 @@ TEST(Store, CsvLoaderRejectsUnknownPlans) {
     std::FILE* f = std::fopen(path.c_str(), "w");
     REQUIRE(f != nullptr);
     std::fputs("imsi,imei,plan,status,bytes_used,period_reset_ts,home_plmn,flags\n", f);
-    std::fputs("310260100000001,350000000000018,dev-basic,ACTIVE,0,1790000000,310-260,roaming\n", f);
+    std::fputs("310260100000001,350000000000018,dev-basic,ACTIVE,0,1790000000,310-260,roaming\n",
+               f);
     std::fputs("310260100000002,350000000000026,dev-bassic,ACTIVE,0,1790000000,310-260,\n", f);
     std::fclose(f);
   }
@@ -172,7 +177,10 @@ TEST(Store, CsvLoaderParsesEveryColumn) {
     std::FILE* f = std::fopen(path.c_str(), "w");
     REQUIRE(f != nullptr);
     std::fputs("imsi,imei,plan,status,bytes_used,period_reset_ts,home_plmn,flags\n", f);
-    std::fputs("310260100000001,350000000000018,dev-pro,SUSPENDED,12345,1790000000,310-260,roaming|tethering\n", f);
+    std::fputs(
+        "310260100000001,350000000000018,dev-pro,SUSPENDED,12345,1790000000,310-260,roaming|"
+        "tethering\n",
+        f);
     std::fputs("# a comment line\n", f);
     std::fputs("\n", f);
     std::fputs("234015100000002,,dev-basic,BARRED,0,1790000000,234-15,\n", f);

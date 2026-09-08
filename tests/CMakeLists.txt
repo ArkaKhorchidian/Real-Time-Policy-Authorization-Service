@@ -17,6 +17,17 @@ add_executable(policy-tests
   test_http_front.cpp)
 
 target_include_directories(policy-tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+
+# GCC's -Wsign-conversion flags idiomatic test comparisons of a uint64_t field
+# against an unsigned-long-long literal — both unsigned and the same width on
+# LP64, so the "may change sign" diagnostic is spurious. clang and newer GCC do
+# not warn, and production code (policy_net, the tools) keeps -Wsign-conversion
+# in full. Relax only this one sub-warning, only for the test binary, only on
+# GCC, so genuine sign bugs in tests are still caught by the clang CI jobs.
+if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU")
+  target_compile_options(policy-tests PRIVATE -Wno-sign-conversion)
+endif()
+
 target_link_libraries(policy-tests PRIVATE policy_net)
 
 # Tests that read config/rules.yaml and the golden corpus use repository-root

@@ -84,7 +84,9 @@ class Client {
   int fd_ = -1;
 };
 
-int status_of(const std::string& r) { return r.size() > 12 ? std::atoi(r.c_str() + 9) : -1; }
+int status_of(const std::string& r) {
+  return r.size() > 12 ? std::atoi(r.c_str() + 9) : -1;
+}
 std::string body_of(const std::string& r) {
   const auto p = r.find("\r\n\r\n");
   return p == std::string::npos ? "" : r.substr(p + 4);
@@ -105,7 +107,10 @@ std::string first_imsi() {
   std::FILE* f = std::fopen("config/subscribers.csv", "r");
   if (f == nullptr) return "";
   char line[512];
-  (void)std::fgets(line, sizeof(line), f);  // header
+  if (std::fgets(line, sizeof(line), f) == nullptr) {  // header
+    std::fclose(f);
+    return "";
+  }
   if (std::fgets(line, sizeof(line), f) == nullptr) {
     std::fclose(f);
     return "";
@@ -128,11 +133,11 @@ TEST(HttpFront, QueryParsingAcceptsWhatTheApiDocuments) {
   CHECK_EQ(req.rat_type, static_cast<std::uint8_t>(RatType::kNr));
 
   // Every optional parameter.
-  REQUIRE(parse_decide_query(
-      *rs,
-      "imsi=310260100000001&imei=350000000000018&plmn=310-260&dnn=ims&rat=LTE"
-      "&qos_5qi=5&tac=1234&minute=180&usage=12345&tethering=1&emergency=1&seq=7",
-      req, error));
+  REQUIRE(
+      parse_decide_query(*rs,
+                         "imsi=310260100000001&imei=350000000000018&plmn=310-260&dnn=ims&rat=LTE"
+                         "&qos_5qi=5&tac=1234&minute=180&usage=12345&tethering=1&emergency=1&seq=7",
+                         req, error));
   CHECK_EQ(req.imei, 350000000000018ull);
   CHECK_EQ(req.plmn, 310260u);
   CHECK_EQ(req.dnn_id, std::uint8_t{1});
@@ -194,10 +199,10 @@ TEST(HttpFront, JsonRenderingIsCompleteAndBounded) {
   const std::size_t n = decision_to_json(d, buf, sizeof(buf));
   REQUIRE(n > 0);
   const std::string json(buf, n);
-  for (const char* needle : {"\"verdict\":\"REDIRECT\"", "\"reason\":\"QUOTA_EXHAUSTED\"",
-                             "\"rule_id\":63", "\"policy_version\":3", "\"qos_5qi\":9",
-                             "\"arp\":15", "\"ambr_dl_kbps\":128", "\"quota_bytes\":10000000",
-                             "\"quota_validity_s\":900"}) {
+  for (const char* needle :
+       {"\"verdict\":\"REDIRECT\"", "\"reason\":\"QUOTA_EXHAUSTED\"", "\"rule_id\":63",
+        "\"policy_version\":3", "\"qos_5qi\":9", "\"arp\":15", "\"ambr_dl_kbps\":128",
+        "\"quota_bytes\":10000000", "\"quota_validity_s\":900"}) {
     CHECK_MSG(json.find(needle) != std::string::npos, std::string("missing ") + needle);
   }
 

@@ -123,6 +123,15 @@ TEST(Rcu, NoSnapshotIsFreedWhileAReaderHoldsIt) {
     CHECK_MSG(domain.swap_and_reclaim(std::make_unique<Payload>(i), std::chrono::seconds(30)),
               "grace period timed out on swap " + std::to_string(i));
   }
+  // Give the readers a guaranteed window to accumulate reads before stopping
+  // them, so the liveness check below is not a race against a swap loop that
+  // may have finished in microseconds on a fast machine or been starved of the
+  // readers on a slow one.
+  const auto read_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (reads.load(std::memory_order_relaxed) < 5000 &&
+         std::chrono::steady_clock::now() < read_deadline) {
+    std::this_thread::yield();
+  }
   stop.store(true, std::memory_order_relaxed);
   for (auto& t : readers) t.join();
 

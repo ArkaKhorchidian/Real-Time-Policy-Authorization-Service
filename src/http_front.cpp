@@ -64,6 +64,27 @@ void for_each_param(std::string_view query, Fn&& fn) {
   }
 }
 
+// The parameter name a 400 response echoes back comes straight from the
+// request line. Keep it short and restricted to characters that need no JSON
+// escaping, so the error body is always valid JSON and always fits.
+[[nodiscard]] std::string printable_key(std::string_view key) {
+  constexpr std::size_t kMaxEcho = 64;
+  std::string out;
+  for (const char ch : key.substr(0, kMaxEcho)) {
+    const bool safe = (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z') ||
+                      (ch >= '0' && ch <= '9') || ch == '_' || ch == '-' || ch == '.';
+    out += safe ? ch : '?';
+  }
+  if (key.size() > kMaxEcho) out += "...";
+  return out;
+}
+
+// snprintf returns the length it wanted to write, which can exceed the buffer.
+[[nodiscard]] std::size_t written_len(int n, std::size_t cap) noexcept {
+  if (n < 0) return 0;
+  return std::min(static_cast<std::size_t>(n), cap - 1);
+}
+
 }  // namespace
 
 std::size_t decision_to_json(const PolicyDecision& d, char* out, std::size_t cap) noexcept {
@@ -153,7 +174,7 @@ bool parse_decide_query(const RuleSet& rs, std::string_view query, PolicyRequest
   });
 
   if (bad) {
-    error = "invalid or unknown parameter '" + std::string(bad_key) + "'";
+    error = "invalid or unknown parameter '" + printable_key(bad_key) + "'";
     return false;
   }
   if (!have_imsi) {
@@ -437,8 +458,9 @@ void HttpFrontServer::worker_loop(std::size_t index, int listen_fd) {
       if (sp1 == std::string_view::npos || sp2 == std::string_view::npos) {
         status = 400;
         status_text = "Bad Request";
-        body_len = static_cast<std::size_t>(
-            std::snprintf(body, sizeof(body), "{\"error\":\"malformed request line\"}\n"));
+        body_len = written_len(
+            std::snprintf(body, sizeof(body), "{\"error\":\"malformed request line\"}\n"),
+            sizeof(body));
         ++w.stats.bad_requests;
       } else {
         const std::string_view method = request_line.substr(0, sp1);
@@ -451,28 +473,31 @@ void HttpFrontServer::worker_loop(std::size_t index, int listen_fd) {
         if (path != kEndpoint) {
           status = 404;
           status_text = "Not Found";
-          body_len = static_cast<std::size_t>(
-              std::snprintf(body, sizeof(body), "{\"error\":\"no such endpoint\"}\n"));
+          body_len = written_len(
+              std::snprintf(body, sizeof(body), "{\"error\":\"no such endpoint\"}\n"),
+              sizeof(body));
           ++w.stats.not_found;
         } else if (method != "GET") {
           status = 405;
           status_text = "Method Not Allowed";
-          body_len = static_cast<std::size_t>(
-              std::snprintf(body, sizeof(body), "{\"error\":\"use GET\"}\n"));
+          body_len = written_len(std::snprintf(body, sizeof(body), "{\"error\":\"use GET\"}\n"),
+                                 sizeof(body));
           ++w.stats.bad_requests;
         } else if (rs == nullptr) {
           status = 503;
           status_text = "Service Unavailable";
-          body_len = static_cast<std::size_t>(
-              std::snprintf(body, sizeof(body), "{\"error\":\"no policy loaded\"}\n"));
+          body_len = written_len(
+              std::snprintf(body, sizeof(body), "{\"error\":\"no policy loaded\"}\n"),
+              sizeof(body));
         } else {
           PolicyRequest req;
           std::string parse_error;
           if (!parse_decide_query(*rs, query, req, parse_error)) {
             status = 400;
             status_text = "Bad Request";
-            body_len = static_cast<std::size_t>(std::snprintf(
-                body, sizeof(body), "{\"error\":\"%s\"}\n", parse_error.c_str()));
+            body_len = written_len(std::snprintf(body, sizeof(body), "{\"error\":\"%s\"}\n",
+                                                 parse_error.c_str()),
+                                   sizeof(body));
             ++w.stats.bad_requests;
           } else {
             const SubscriberRecord* rec = store.find(req.imsi);

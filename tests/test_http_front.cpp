@@ -312,6 +312,45 @@ TEST(HttpFront, AgreesWithTheBinaryPathDecisionForDecision) {
   front.join();
 }
 
+TEST(HttpFront, BadParameterNamesStillGetAValidJsonError) {
+  // The 400 body echoes the offending parameter name. A long name used to make
+  // the body larger than the response buffer, and the server then sent nothing
+  // at all; a name with a quote produced a body that was not JSON.
+  ControlPlane cp(front_config());
+  std::string error;
+  REQUIRE_MSG(cp.initialize(error), error);
+
+  ServerDeps deps;
+  deps.rules = &cp.rules();
+  deps.store = &cp.store();
+  deps.metrics = &cp.metrics();
+
+  HttpFrontServer front(front_config(), deps, "127.0.0.1", 0);
+  REQUIRE_MSG(front.start(error), error);
+
+  Client c;
+  REQUIRE(c.connect(front.bound_port()));
+
+  const std::string long_key(1500, 'x');
+  const std::string r1 = c.get("/v1/decide?imsi=310260100000001&" + long_key + "=1");
+  CHECK_EQ(status_of(r1), 400);
+  const std::string b1 = body_of(r1);
+  CHECK_MSG(b1.size() < 1024, b1.substr(0, 80));
+  CHECK_MSG(!b1.empty() && b1.back() == '\n' && b1.find("}\n") == b1.size() - 2, b1);
+
+  const std::string r2 = c.get("/v1/decide?imsi=310260100000001&a\"b\\c=1");
+  CHECK_EQ(status_of(r2), 400);
+  const std::string b2 = body_of(r2);
+  // Exactly the four structural quotes of {"error":"..."}: nothing from the key.
+  std::size_t quotes = 0;
+  for (char ch : b2) quotes += ch == '"';
+  CHECK_MSG(quotes == 4, b2);
+  CHECK_MSG(b2.find('\\') == std::string::npos, b2);
+
+  front.request_stop();
+  front.join();
+}
+
 TEST(HttpFront, ErrorsAreDiagnosable) {
   ControlPlane cp(front_config());
   std::string error;

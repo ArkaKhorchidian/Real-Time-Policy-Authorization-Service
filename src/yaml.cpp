@@ -498,11 +498,24 @@ std::optional<std::uint32_t> Node::as_seconds() const {
 
 std::optional<std::uint16_t> Node::as_time_of_day() const {
   if (!is_scalar()) return std::nullopt;
+  // H:MM or HH:MM, digits only. strtol would stop at the first non-digit and
+  // ignore the rest, turning a typo like "06:3O" into 06:03.
   const auto colon = scalar_.find(':');
   if (colon == std::string::npos) return std::nullopt;
-  const auto h = std::strtol(scalar_.substr(0, colon).c_str(), nullptr, 10);
-  const auto m = std::strtol(scalar_.substr(colon + 1).c_str(), nullptr, 10);
-  if (h < 0 || h > 23 || m < 0 || m > 59) return std::nullopt;
+  const std::string_view hh = std::string_view(scalar_).substr(0, colon);
+  const std::string_view mm = std::string_view(scalar_).substr(colon + 1);
+  if (hh.empty() || hh.size() > 2 || mm.size() != 2) return std::nullopt;
+  int h = 0;
+  for (const char c : hh) {
+    if (c < '0' || c > '9') return std::nullopt;
+    h = h * 10 + (c - '0');
+  }
+  int m = 0;
+  for (const char c : mm) {
+    if (c < '0' || c > '9') return std::nullopt;
+    m = m * 10 + (c - '0');
+  }
+  if (h > 23 || m > 59) return std::nullopt;
   return static_cast<std::uint16_t>(h * 60 + m);
 }
 

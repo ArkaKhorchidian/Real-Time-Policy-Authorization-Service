@@ -176,6 +176,24 @@ TEST(Yaml, TypedAccessorsRejectGarbage) {
   CHECK(!m.find("x")->as_double().has_value());
 }
 
+TEST(Yaml, TimeOfDayRejectsTrailingAndMissingDigits) {
+  // strtol stopped at the first non-digit and the rest was ignored, so a typo
+  // like "06:3O" (letter O) became 06:03 and ":30" became 00:30.
+  const Node n = parse_ok(
+      "typo: \"06:3O\"\n"
+      "trailing: \"02:00pm\"\n"
+      "no_hour: \":30\"\n"
+      "no_min: \"6:\"\n"
+      "signed: \"-0:30\"\n"
+      "ok: \"6:05\"\n");
+  CHECK(!n.find("typo")->as_time_of_day().has_value());
+  CHECK(!n.find("trailing")->as_time_of_day().has_value());
+  CHECK(!n.find("no_hour")->as_time_of_day().has_value());
+  CHECK(!n.find("no_min")->as_time_of_day().has_value());
+  CHECK(!n.find("signed")->as_time_of_day().has_value());
+  CHECK_EQ(n.find("ok")->as_time_of_day().value_or(0), std::uint16_t{365});
+}
+
 TEST(Yaml, BooleanSpellings) {
   const Node n = parse_ok("a: true\nb: yes\nc: on\nd: 1\ne: false\nf: no\ng: off\nh: 0\ni: maybe\n");
   for (const char* k : {"a", "b", "c", "d"}) CHECK(n.find(k)->as_bool().value_or(false));

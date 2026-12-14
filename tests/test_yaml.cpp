@@ -164,6 +164,20 @@ TEST(Yaml, TypedAccessors) {
   CHECK_EQ(n.find("pct_int")->as_permille().value_or(0), 800u);
 }
 
+TEST(Yaml, DecimalQuantitiesConvertToTheNearestUnit) {
+  // 4.1 * 1e9 is 4099999999.9999995 in binary floating point. Truncating that
+  // product took a byte off a 4.1GB quota and a kbps off a 32.3Mbps AMBR.
+  const Node n = parse_ok(
+      "quota: 4.1GB\n"
+      "quota_mb: 8.2MB\n"
+      "ambr: 32.3Mbps\n"
+      "ambr_g: 4.1Gbps\n");
+  CHECK_EQ(n.find("quota")->as_bytes().value_or(0), std::uint64_t{4'100'000'000});
+  CHECK_EQ(n.find("quota_mb")->as_bytes().value_or(0), std::uint64_t{8'200'000});
+  CHECK_EQ(n.find("ambr")->as_kbps().value_or(0), 32'300u);
+  CHECK_EQ(n.find("ambr_g")->as_kbps().value_or(0), 4'100'000u);
+}
+
 TEST(Yaml, TypedAccessorsRejectGarbage) {
   const Node n = parse_ok("a: notanumber\nb: 10Furlongs\nc: 25:00\nd: [1,2]\n");
   CHECK(!n.find("a")->as_int().has_value());

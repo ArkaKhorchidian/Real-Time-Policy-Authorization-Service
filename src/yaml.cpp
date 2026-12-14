@@ -453,7 +453,9 @@ std::optional<std::uint64_t> Node::as_bytes() const {
   else if (iequals(suffix, "TiB")) mult = 1024.0 * 1024 * 1024 * 1024;
   else return std::nullopt;
 
-  const double bytes = *v * mult;
+  // Round, do not truncate: decimal inputs are rarely exact in binary, and
+  // 4.1 * 1e9 comes out as 4099999999.9999995.
+  const double bytes = std::round(*v * mult);
   if (bytes > 1.8e19) return std::nullopt;
   return static_cast<std::uint64_t>(bytes);
 }
@@ -471,6 +473,7 @@ std::optional<std::uint32_t> Node::as_kbps() const {
   else if (iequals(suffix, "Gbps") || iequals(suffix, "Gb/s")) kbps = *v * 1e6;
   else return std::nullopt;
 
+  kbps = std::round(kbps);  // 32.3 * 1000 is 32299.999999999996
   if (kbps > 4.29e9) return std::nullopt;
   return static_cast<std::uint32_t>(kbps);
 }
@@ -488,6 +491,7 @@ std::optional<std::uint32_t> Node::as_seconds() const {
   else if (suffix == "d" || iequals(suffix, "day")) secs = *v * 86400;
   else return std::nullopt;
 
+  secs = std::round(secs);
   if (secs > 4.29e9) return std::nullopt;
   return static_cast<std::uint32_t>(secs);
 }

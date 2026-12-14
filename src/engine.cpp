@@ -8,18 +8,20 @@
 namespace policy {
 namespace {
 
-// Standardized GBR 5QI values (TS 23.501 Table 5.7.4-1). Kept as a bitmap over
-// 0..127 so the test is two loads and a shift rather than a chain of compares.
+// Standardized GBR and Delay-critical GBR 5QI values (TS 23.501 Table 5.7.4-1).
+// Delay-critical GBR (82..90) is a GBR resource type too: those flows carry a
+// GFBR. Kept as a bitmap over 0..127 so the test is two loads and a shift
+// rather than a chain of compares.
 constexpr std::uint64_t gbr_lo_bits() {
   std::uint64_t m = 0;
-  for (int q : {1, 2, 3, 4, 65, 66, 67, 71, 72, 73, 74, 75, 76}) {
+  for (int q : {1, 2, 3, 4, 65, 66, 67, 71, 72, 73, 74, 75, 76, 82, 83, 84, 85, 86, 87, 88, 89, 90}) {
     if (q < 64) m |= std::uint64_t{1} << q;
   }
   return m;
 }
 constexpr std::uint64_t gbr_hi_bits() {
   std::uint64_t m = 0;
-  for (int q : {1, 2, 3, 4, 65, 66, 67, 71, 72, 73, 74, 75, 76}) {
+  for (int q : {1, 2, 3, 4, 65, 66, 67, 71, 72, 73, 74, 75, 76, 82, 83, 84, 85, 86, 87, 88, 89, 90}) {
     if (q >= 64 && q < 128) m |= std::uint64_t{1} << (q - 64);
   }
   return m;

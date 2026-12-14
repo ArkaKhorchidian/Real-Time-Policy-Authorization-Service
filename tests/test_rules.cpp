@@ -295,6 +295,24 @@ TEST(Rules, RejectsUnknownNames) {
              .ok());
 }
 
+TEST(Rules, EveryStandardized5qiIsAcceptedWithoutAWarning) {
+  // TS 23.501 Table 5.7.4-1: non-GBR 10 and delay-critical GBR 87-90 are
+  // standardized values and must not be reported as typos.
+  for (int q : {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 65, 66, 67, 69, 70, 71, 72, 73, 74, 75, 76, 79,
+                80, 82, 83, 84, 85, 86, 87, 88, 89, 90}) {
+    const auto r = compile(
+        "dnns: [internet]\n"
+        "plans:\n  - name: p\n    qos_5qi: " + std::to_string(q) + "\n    arp: 8\n"
+        "rules:\n  - id: 1\n    priority: 1\n    when: {status: ACTIVE}\n"
+        "    action: {verdict: ALLOW, inherit: all}\n");
+    REQUIRE(r.ok());
+    for (const auto& w : r.warnings) {
+      CHECK_MSG(w.find("not a standardized value") == std::string::npos,
+                "5QI " + std::to_string(q) + ": " + w);
+    }
+  }
+}
+
 TEST(Rules, RejectsOutOfRangeQosValues) {
   CHECK(!compile(with_rules("  - id: 1\n    priority: 1\n    when: {roaming: true}\n"
                             "    action: {verdict: ALLOW, qos_5qi: 0, arp: 8}\n"))

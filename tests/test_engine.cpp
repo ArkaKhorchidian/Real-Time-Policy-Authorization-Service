@@ -539,3 +539,25 @@ TEST(EngineProperty, FeatureWordIsAFunctionOfTheRequestAndRecordOnly) {
     CHECK(home != roaming);
   }
 }
+
+TEST(Engine, DelayCriticalGbr5qisAreGbr) {
+  // TS 23.501 Table 5.7.4-1 has three resource types: GBR, Delay-critical GBR
+  // (5QI 82-90) and Non-GBR. Delay-critical GBR flows are GBR flows (they carry
+  // a GFBR), so `requested_gbr` has to match them too.
+  const auto& f = fixture();
+  auto gbr = [&](std::uint8_t q) {
+    PolicyRequest req = f.request(Fixture::kBasicImsi);
+    req.requested_5qi = q;
+    return (build_features(*f.rules, req, f.store.find(req.imsi)) &
+            feat::bit(feat::kRequestedGbr)) != 0;
+  };
+  for (int q : {1, 2, 3, 4, 65, 66, 67, 71, 72, 73, 74, 75, 76}) {
+    CHECK_MSG(gbr(static_cast<std::uint8_t>(q)), "GBR 5QI " + std::to_string(q));
+  }
+  for (int q = 82; q <= 90; ++q) {
+    CHECK_MSG(gbr(static_cast<std::uint8_t>(q)), "delay-critical GBR 5QI " + std::to_string(q));
+  }
+  for (int q : {5, 6, 7, 8, 9, 10, 69, 70, 79, 80}) {
+    CHECK_MSG(!gbr(static_cast<std::uint8_t>(q)), "non-GBR 5QI " + std::to_string(q));
+  }
+}

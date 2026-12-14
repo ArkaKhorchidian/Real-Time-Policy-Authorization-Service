@@ -82,9 +82,10 @@ std::optional<std::uint8_t> parse_inherit(std::string_view s) {
 // than rejected by a serving node in production. Operator-specific 5QIs live in
 // 128..254 and are allowed without a warning.
 bool is_standardized_5qi(std::uint8_t q) {
-  static const std::set<std::uint8_t> kStd = {1,  2,  3,  4,  5,  6,  7,  8,  9,
-                                              65, 66, 67, 69, 70, 71, 72, 73, 74,
-                                              75, 76, 79, 80, 82, 83, 84, 85, 86};
+  // TS 23.501 Table 5.7.4-1: GBR, Non-GBR and Delay-critical GBR values.
+  static const std::set<std::uint8_t> kStd = {1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 65,
+                                              66, 67, 69, 70, 71, 72, 73, 74, 75, 76, 79,
+                                              80, 82, 83, 84, 85, 86, 87, 88, 89, 90};
   return kStd.count(q) > 0;
 }
 

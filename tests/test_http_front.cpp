@@ -350,3 +350,63 @@ TEST(HttpFront, ErrorsAreDiagnosable) {
   front.request_stop();
   front.join();
 }
+
+TEST(HttpFront, AnswersEveryPipelinedRequest) {
+  // HTTP/1.1 clients may pipeline: send several requests without waiting for
+  // the responses. When they arrive in one segment the server must answer all
+  // of them, not just the first and then sit on the rest until the next byte
+  // (which a pipelining client waiting for its responses never sends).
+  ControlPlane cp(front_config());
+  std::string error;
+  REQUIRE_MSG(cp.initialize(error), error);
+
+  ServerDeps deps;
+  deps.rules = &cp.rules();
+  deps.store = &cp.store();
+  deps.metrics = &cp.metrics();
+
+  HttpFrontServer front(front_config(), deps, "127.0.0.1", 0);
+  REQUIRE_MSG(front.start(error), error);
+
+  const int fd = ::socket(AF_INET, SOCK_STREAM, 0);
+  REQUIRE(fd >= 0);
+  sockaddr_in addr{};
+  addr.sin_family = AF_INET;
+  addr.sin_port = htons(front.bound_port());
+  ::inet_pton(AF_INET, "127.0.0.1", &addr.sin_addr);
+  REQUIRE(::connect(fd, reinterpret_cast<sockaddr*>(&addr), sizeof(addr)) == 0);
+
+  const std::string imsi = first_imsi();
+  std::string batch;
+  for (int i = 0; i < 3; ++i) {
+    batch += "GET /v1/decide?imsi=" + imsi + "&seq=" + std::to_string(i) +
+             " HTTP/1.1\r\nHost: localhost\r\n\r\n";
+  }
+  REQUIRE(::send(fd, batch.data(), batch.size(), 0) == static_cast<ssize_t>(batch.size()));
+
+  std::string resp;
+  int responses = 0;
+  for (int i = 0; i < 40 && responses < 3; ++i) {  // up to ~2 s
+    pollfd p{};
+    p.fd = fd;
+    p.events = POLLIN;
+    if (::poll(&p, 1, 50) <= 0) continue;
+    char buf[8192];
+    const ssize_t n = ::recv(fd, buf, sizeof(buf), 0);
+    if (n <= 0) break;
+    resp.append(buf, static_cast<std::size_t>(n));
+    responses = 0;
+    for (std::size_t pos = resp.find("HTTP/1.1 200"); pos != std::string::npos;
+         pos = resp.find("HTTP/1.1 200", pos + 1)) {
+      ++responses;
+    }
+  }
+  ::close(fd);
+  CHECK_EQ(responses, 3);
+
+  // Worker counters are plain integers: read them only once the workers have
+  // been joined.
+  front.request_stop();
+  front.join();
+  CHECK_EQ(front.snapshot().requests, std::uint64_t{3});
+}

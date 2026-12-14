@@ -315,20 +315,30 @@ void HttpFrontServer::worker_loop(std::size_t index, int listen_fd) {
     w.conns.pop_back();
   };
 
+  // A pipelining client can deliver several requests in one segment. Only the
+  // first is answered as the bytes arrive; the rest wait in `in`, and no new
+  // POLLIN will ever announce them, so they are looked for explicitly.
+  auto has_buffered_request = [](const Connection& c) {
+    return c.in_len > 0 &&
+           std::string_view(c.in.data(), c.in_len).find("\r\n\r\n") != std::string_view::npos;
+  };
+
   while (!stop_.load(std::memory_order_relaxed)) {
     w.pfds.clear();
     pollfd lp{};
     lp.fd = listen_fd;
     lp.events = POLLIN;
     w.pfds.push_back(lp);
+    bool work_pending = false;
     for (const auto& c : w.conns) {
       pollfd p{};
       p.fd = c.fd;
       p.events = static_cast<short>(c.out_len > c.out_sent ? POLLOUT : POLLIN);
+      if (c.out_len <= c.out_sent && has_buffered_request(c)) work_pending = true;
       w.pfds.push_back(p);
     }
 
-    const int rc = ::poll(w.pfds.data(), static_cast<nfds_t>(w.pfds.size()), 100);
+    const int rc = ::poll(w.pfds.data(), static_cast<nfds_t>(w.pfds.size()), work_pending ? 0 : 100);
     if (rc < 0) {
       if (errno == EINTR) continue;
       LOG_WARN("http front worker %zu poll: %s", index, std::strerror(errno));
@@ -391,21 +401,27 @@ void HttpFrontServer::worker_loop(std::size_t index, int listen_fd) {
       }
 
       // --- read ---
-      if ((re & POLLIN) == 0) {
-        if (now_ns - c.last_active_ns > static_cast<std::uint64_t>(kIdleTimeoutMs) * 1'000'000ull) {
-          close_conn(i);
+      // A complete request already buffered (pipelined behind the previous
+      // one) is served before reading more; reading first could also find the
+      // buffer full and mistake a zero-length recv for a closed connection.
+      if (!has_buffered_request(c)) {
+        if ((re & POLLIN) == 0) {
+          if (now_ns - c.last_active_ns >
+              static_cast<std::uint64_t>(kIdleTimeoutMs) * 1'000'000ull) {
+            close_conn(i);
+          }
+          continue;
         }
-        continue;
-      }
 
-      const ssize_t n = ::recv(c.fd, c.in.data() + c.in_len, c.in.size() - c.in_len, 0);
-      if (n <= 0) {
-        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
-        close_conn(i);
-        continue;
+        const ssize_t n = ::recv(c.fd, c.in.data() + c.in_len, c.in.size() - c.in_len, 0);
+        if (n <= 0) {
+          if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK || errno == EINTR)) continue;
+          close_conn(i);
+          continue;
+        }
+        c.in_len += static_cast<std::size_t>(n);
+        c.last_active_ns = now_ns;
       }
-      c.in_len += static_cast<std::size_t>(n);
-      c.last_active_ns = now_ns;
 
       const std::string_view buf(c.in.data(), c.in_len);
       const auto head_end = buf.find("\r\n\r\n");
